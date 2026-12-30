@@ -23,6 +23,11 @@ class PaymentGatewayManager
         };
     }
 
+    public function createXenditQrisPayment(Transaction $transaction, PaymentSetting $setting, ?int $amount = null, ?string $orderId = null): array
+    {
+        return $this->xenditGateway->createQrisInvoice($transaction, $setting->xenditConfig(), $amount, $orderId);
+    }
+
     /**
      * Dynamic QRIS charge — uses whichever gateway is ready (midtrans
      * preferred, xendit fallback). Returns reference/payment_url/qr_string.

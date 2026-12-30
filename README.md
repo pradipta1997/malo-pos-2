@@ -8,7 +8,7 @@ Sistem kasir (POS) open source berbasis Laravel + Inertia + React untuk retail *
 
 > 200+ GitHub stars • Open-source • GNU AGPL-3.0 License
 
-**Stack:** Laravel 13 · Inertia.js 3 · React 19 · Tailwind CSS · MySQL · PWA
+**Stack:** Laravel 13 · Inertia.js 3 · React 19 · TypeScript · Tailwind CSS · MySQL · Node.js · PWA
 
 ---
 
@@ -21,6 +21,20 @@ Sistem kasir (POS) open source berbasis Laravel + Inertia + React untuk retail *
 | ![Sales Report](public/screenshots/15-sales-report.png) | ![Receivables](public/screenshots/12-receivables.png) | ![Warehouses](public/screenshots/07-warehouses.png) |
 
 📸 **[Lihat galeri lengkap (33 screenshot)](docs/screenshots.md)**
+
+---
+
+## Tech Stack
+
+- **Backend:** PHP `^8.3`, Laravel `^13.0`, Inertia.js Laravel `^3.0`, Tightenco Ziggy `^2.6.3`
+- **Auth & RBAC:** Laravel Sanctum `^4.0`, Laravel Breeze `^2.0`, Spatie Laravel Permission `^8.3`
+- **Dokumen, Barcode & API:** `barryvdh/laravel-dompdf` `^3.1`, `maatwebsite/excel` `^3.1.69`, `picqer/php-barcode-generator` `^3.2`, `simplesoftwareio/simple-qrcode` `^4.2`, `laravolt/indonesia` `^0.41`, `dedoc/scramble` `^0.13.40`, `sentry/sentry-laravel` `^4.27`
+- **Frontend:** React `^19.0`, TypeScript `^5.9.3`, Inertia.js React `^3.0`, Vite `^5.0` (`laravel-vite-plugin` `^1.0`, mendukung SSR)
+- **Styling & UI:** Tailwind CSS `^3.2.1`, Headless UI `^2.0.0`, `@tabler/icons-react` `^3.5.0`, `tailwind-merge` `^2.6.2`
+- **Klien & PWA:** `idb` `^8.0.3` (IndexedDB offline mode), `chart.js` `^4.5.1`, `html5-qrcode` `^2.3.8`, `jsbarcode` `^3.12.1`, `i18next` & `react-i18next` (ID/EN), `react-hot-toast`, `sweetalert2`, `driver.js`
+- **Database:** MySQL (produksi/dev) & SQLite in-memory (pengujian PHPUnit)
+- **WhatsApp Gateway (`whatsapp-service/`):** Node.js, `express` `^4.21.0`, `whatsapp-web.js` `^1.25.0`, `qrcode` `^1.5.4`
+- **Testing & Linting:** PHPUnit `^12.0`, Mockery `^1.6`, Laravel Pint `^1.13`, Vitest `^2.0.0`, Testing Library, ESLint, Prettier, `tsc --noEmit`
 
 ---
 
@@ -37,7 +51,7 @@ Sistem kasir (POS) open source berbasis Laravel + Inertia + React untuk retail *
 - PPN 11% (exclusive/inclusive)
 - Sales return (tukar/retur) dengan pengembalian stok dan store credit
 - **Cashier shift** — buka/tutup shift, cash movement, rekap selisih kas per outlet
-- Thermal printer ESC/POS (WebUSB, Chromium) dengan fallback `window.print()`
+- Thermal printer ESC/POS (WebUSB, Chromium) dengan fallback `window.print()` serta mode cetak jaringan
 - **Offline mode** — transaksi di-queue di IndexedDB dan disinkronkan saat online, idempoten via `client_uuid`
 
 ### F&B: Dine-in & Kitchen
@@ -45,7 +59,7 @@ Sistem kasir (POS) open source berbasis Laravel + Inertia + React untuk retail *
 - **Sesi & bill dine-in** — beberapa ronde pesanan menumpuk ke satu bill, bisa digabung dengan cart kasir
 - **Kitchen Display System (KDS)** — stasiun dapur (Bar, Hot Kitchen, Pastry) per outlet, routing kategori/produk, tiket live, tandai siap, void otomatis saat ronde dibatalkan
 - Denah meja per area (indoor, teras, bar) dengan kapasitas dan posisi
-- Resipi produk komposit dan pelacakan batch/kedaluwarsa bahan
+- Resep produk komposit dan pelacakan batch/kedaluwarsa bahan
 
 ### Inventory & Multi-Warehouse
 - Manajemen produk, kategori, barcode, dan foto
@@ -108,42 +122,86 @@ Sistem kasir (POS) open source berbasis Laravel + Inertia + React untuk retail *
 
 ---
 
-## Quick Start
+## Cara Instalasi & Menjalankan Project
 
+### 1. Yang Harus Diinstall Terlebih Dahulu
+- **PHP `^8.3`** (disarankan PHP 8.3 atau 8.4) dengan ekstensi: `curl`, `fileinfo`, `gd`, `intl`, `mbstring`, `openssl`, `pdo_mysql`, `pdo_sqlite`, `sqlite3`, `zip`
+- **Composer** (untuk mengelola dependency PHP/Laravel)
+- **Node.js & npm** (untuk build frontend Vite dan layanan WhatsApp)
+- **Database MySQL 8.0** — bisa menggunakan **Docker** (via `docker-compose.yml` di repo ini) atau MySQL lokal
+
+---
+
+### 2. Setup Awal (Sekali Saja)
+
+**a. Clone & siapkan file environment**
 ```bash
 git clone https://github.com/aryadwiputra/point-of-sales.git
 cd point-of-sales
 cp .env.example .env
-composer install && PUPPETEER_SKIP_DOWNLOAD=true npm install
+```
+
+**b. Jalankan database Docker (opsional, jika memakai Docker)**
+```bash
+docker compose up -d
+```
+> Jika memakai `docker-compose.yml`, pastikan kredensial database di `.env` sesuai (`DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_DATABASE=point_of_sales`, `DB_USERNAME=dikasir`, `DB_PASSWORD=secret`). phpMyAdmin dapat diakses di `http://localhost:8080`.
+
+**c. Install dependency backend & frontend**
+```bash
+composer install
+PUPPETEER_SKIP_DOWNLOAD=true npm install
+```
+*(Di Windows PowerShell, gunakan `$env:PUPPETEER_SKIP_DOWNLOAD="true"; npm install`)*
+
+**d. Setup aplikasi & database**
+```bash
 php artisan key:generate
 php artisan migrate --seed
 php artisan storage:link
-
-# Dev — server, queue, logs, dan Vite
-composer run dev
-
-# Setelah server berjalan, buka http://localhost:8000.
-# Pada instalasi pertama, aplikasi otomatis mengarahkan ke /setup.
-
-# WhatsApp Gateway (opsional) — untuk kirim WA otomatis
-cd whatsapp-service
-npm install && npm start
 ```
 
-Tidak ada akun default. Setelah `migrate --seed`, buka root aplikasi (`http://localhost:8000`); pada instalasi pertama aplikasi otomatis mengarahkan ke `/setup` untuk membuat akun admin dan profil toko.
+**e. Isi data contoh / demo (opsional)**
+```bash
+php artisan seed:demo --force
+```
+> Perintah ini mengisi dataset **Cafeatrya** (3 cabang `TJH`, `CBN`, `BGT`, 47 menu F&B, modifier, KDS, dine-in, transaksi, purchasing, dan CRM) beserta 5 akun demo (password: `password`, misal `arya@gmail.com`) dan langsung melewati wizard `/setup`. Foto menu sudah tersedia lokal sehingga berjalan offline. **Jangan jalankan di database produksi.** Rincian: [`docs/demo-data.md`](docs/demo-data.md).
 
-Ingin langsung mencoba dengan data contoh? Jalankan `php artisan seed:demo --force`. Seeder ini membuat dataset demo Cafeatrya — coffee shop & eatery dengan outlet `TJH` (Tajurhalang), `CBN` (Cibinong), `BGT` (Bogor Tengah), 47 menu F&B, modifier, kitchen station, dine-in, transaksi lintas cabang, purchasing, dan CRM — beserta lima akun siap pakai. Foto menu sudah disertakan di repo sehingga seeding berjalan offline. Rincian: `docs/demo-data.md`.
+---
+
+### 3. Menjalankan Project
+
+**a. Pastikan database menyala** (jika memakai Docker: `docker compose up -d`).
+
+**b. Jalankan server development** (Laravel, queue worker, logs, dan Vite sekaligus):
+```bash
+composer run dev
+```
+Setelah berjalan, buka **`http://localhost:8000`** di browser:
+- **Tanpa data demo:** otomatis diarahkan ke `/setup` untuk membuat akun admin dan profil toko (tidak ada akun default).
+- **Dengan data demo:** bisa langsung login (misal `arya@gmail.com` / `password`).
+
+**c. Jalankan WhatsApp Gateway (opsional, di terminal terpisah):**
+```bash
+cd whatsapp-service
+npm install
+npm start
+```
+
+---
 
 ## Dokumentasi Detail
 
 | Dokumen | Isi |
 |---------|-----|
-| `docs/getting-started.md` | Setup lengkap |
-| `docs/demo-data.md` | Seeder demo lengkap + akun demo |
-| `docs/configuration.md` | Konfigurasi environment, payment, pajak, printer, WhatsApp |
-| `docs/architecture-overview.md` | Arsitektur, middleware, service layer, Node service |
-| `docs/feature-index.md` | Indeks semua modul (48 modul) |
-| `docs/features/` | Detail per modul: POS, dine-in, kitchen, modifier, inventory, purchasing, finance, CRM, API |
+| [`docs/getting-started.md`](docs/getting-started.md) | Setup lengkap |
+| [`docs/demo-data.md`](docs/demo-data.md) | Seeder demo lengkap + akun demo |
+| [`docs/configuration.md`](docs/configuration.md) | Konfigurasi environment, payment, pajak, printer, WhatsApp |
+| [`docs/architecture-overview.md`](docs/architecture-overview.md) | Arsitektur, middleware, service layer, Node service |
+| [`docs/feature-index.md`](docs/feature-index.md) | Indeks semua modul (48 modul) |
+| [`docs/features/`](docs/features/) | Detail per modul: POS, dine-in, kitchen, modifier, inventory, purchasing, finance, CRM, API |
+
+---
 
 ## REST API (OpenAPI)
 
@@ -176,7 +234,7 @@ Token membawa ability yang sama dengan permission Spatie (`products-access`, `po
 | Master data | `products`, `customers`, `categories`, `warehouses`, `suppliers` | CRUD + search |
 | POS | `pos/shift`, `pos/products`, `pos/cart`, `pos/hold`, `pos/checkout`, `pos/transactions`, `pos/transactions/sync` | Alur kasir lengkap termasuk offline sync |
 | Transaksi | `transactions`, `transactions/{invoice}`, `status`, `qr`, `confirm-payment` | Riwayat, status pembayaran, QR |
-| Shift kasir | `cashier-shifts`, `cashier-shifts/{id}/close`, `cash-movements`, `report/{type}` | Buka/tutup, kas masuk-keluar, cetak rekap |
+| Shift kasir | `cashier-shifts`, `cashier-shifts/{id}/close`, `cash-movements`, `report/{type}` | Buka/tutup shift, kas masuk-keluar, cetak rekap |
 | Retur & diskon | `sales-returns`, `discount-approvals` | Retur penjualan dan approval diskon |
 | Inventory | `stock-transfers`, `stock-opnames`, `stock-mutations` | Transfer, opname, mutasi stok |
 | Purchasing | `purchase-orders`, `goods-receivings`, `supplier-returns` | PO → penerimaan → retur supplier |
@@ -187,6 +245,8 @@ Token membawa ability yang sama dengan permission Spatie (`products-access`, `po
 | Reports | `reports/sales`, `reports/profits`, `reports/insights` | Laporan penjualan, profit, insight |
 
 Base URL: `https://dikasir.web.id/api/v1` (dev: `http://localhost:8000/api/v1`)
+
+---
 
 ## Troubleshooting Umum
 
@@ -200,6 +260,8 @@ Base URL: `https://dikasir.web.id/api/v1` (dev: `http://localhost:8000/api/v1`)
 8. **WhatsApp terputus** — klik "Hubungkan Ulang" di Settings > WhatsApp, scan ulang QR
 9. **Demo seed butuh internet?** — tidak; foto menu sudah ada di `database/seeders/assets/menu/`
 
+---
+
 ## Kontribusi
 
 1. Branch dari `development`: `git checkout -b feature/nama-fitur development`
@@ -207,6 +269,8 @@ Base URL: `https://dikasir.web.id/api/v1` (dev: `http://localhost:8000/api/v1`)
 3. PR ke `main` hanya dari `development` via branching release
 
 Pastikan `php artisan test` lulus sebelum PR.
+
+---
 
 ## Lisensi
 

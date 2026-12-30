@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Head, router, usePage } from "@inertiajs/react";
+import { Head, Link, router, usePage } from "@inertiajs/react";
 import { normalizeAppearance } from "@/Themes/appearance";
 import ThermalReceipt, {
     ThermalReceipt58mm,
@@ -23,14 +23,15 @@ import {
 } from "@/Utils/format";
 import { useTranslation } from "react-i18next";
 
-export default function Print({ transaction }) {
+export default function Print({ transaction, canSimulateXenditQris = false }) {
     const { t } = useTranslation();
-    const { storeProfile, printerSettings, appearance: accountAppearance } = usePage().props;
+    const { storeProfile, printerSettings, appearance: accountAppearance, flash } = usePage().props;
     const appearance = normalizeAppearance(accountAppearance);
     const { can } = useAuthorization();
     const [printMode, setPrintMode] = useState("invoice");
     const [showConfirmModal, setShowConfirmModal] = useState(false);
     const [isConfirming, setIsConfirming] = useState(false);
+    const [isSimulating, setIsSimulating] = useState(false);
     const [liveStatus, setLiveStatus] = useState(
         transaction?.payment_status || "pending"
     );
@@ -42,6 +43,11 @@ export default function Print({ transaction }) {
     useEffect(() => {
         setPrinterMode(printerMode);
     }, [printerMode]);
+
+    useEffect(() => {
+        if (flash?.error) toast.error(flash.error);
+        if (flash?.success) toast.success(flash.success);
+    }, [flash]);
 
     const showQris =
         Boolean(transaction?.qr_string) && liveStatus === "pending";
@@ -352,6 +358,81 @@ export default function Print({ transaction }) {
                 data-color={appearance.theme === 'modern' ? appearance.color : undefined}
                 data-font={appearance.theme === 'modern' ? appearance.font : undefined}
             >
+                {showQris ? (
+                    <div className="max-w-md mx-auto">
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 text-center space-y-5">
+                            <div className="space-y-1">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                                    {paymentMethodLabel} · {t("transactions.paymentMethods.qris")}
+                                </p>
+                                <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                                    {transaction.invoice}
+                                </h1>
+                                <p className="text-2xl font-extrabold text-primary-600 dark:text-primary-400">
+                                    {formatCurrency(transaction.grand_total)}
+                                </p>
+                            </div>
+
+                            <div className="flex justify-center">
+                                <img
+                                    src={route("transactions.qr", transaction.invoice)}
+                                    alt={t("transactions.paymentMethods.qris")}
+                                    className="w-64 h-64 rounded-xl border border-slate-200 bg-white p-3"
+                                />
+                            </div>
+
+                            <div className="space-y-2">
+                                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                                    {t("receipt.scanQris")}
+                                </p>
+                                <span className="inline-flex items-center gap-2 rounded-full bg-warning-100 dark:bg-warning-900/40 px-3 py-1 text-xs font-medium text-warning-700 dark:text-warning-300">
+                                    <span className="w-2 h-2 rounded-full bg-warning-500 animate-pulse" />
+                                    {t("receipt.waitingPayment")}
+                                </span>
+                            </div>
+
+                            {canSimulateXenditQris && (
+                                <button
+                                    type="button"
+                                    disabled={isSimulating}
+                                    onClick={() => {
+                                        setIsSimulating(true);
+                                        router.post(
+                                            route("transactions.simulate-xendit", transaction.invoice),
+                                            {},
+                                            {
+                                                onSuccess: () => {
+                                                    setLiveStatus("paid");
+                                                    setIsSimulating(false);
+                                                },
+                                                onError: () => setIsSimulating(false),
+                                            }
+                                        );
+                                    }}
+                                    className="w-full rounded-xl bg-primary-600 hover:bg-primary-700 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors"
+                                >
+                                    {isSimulating ? "Memproses Simulasi..." : "Simulasi Bayar (Sandbox)"}
+                                </button>
+                            )}
+
+                            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                                <Link
+                                    href={route("transactions.index")}
+                                    className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                                >
+                                    ← {t("receipt.backToCashier")}
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={() => setLiveStatus("paid")}
+                                    className="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
+                                >
+                                    {t("common.labels.invoice")} →
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
                 <div className="max-w-4xl mx-auto space-y-6">
                     <PrintToolbar
                         transaction={transaction}
@@ -417,6 +498,7 @@ export default function Print({ transaction }) {
                         />
                     )}
                 </div>
+                )}
             </div>
 
             {showConfirmModal && canConfirmPayment && (

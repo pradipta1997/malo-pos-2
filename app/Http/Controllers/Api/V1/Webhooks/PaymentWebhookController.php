@@ -132,21 +132,53 @@ class PaymentWebhookController extends Controller
     public function xendit(Request $request)
     {
         try {
-            $externalId = $request->input('external_id');
-            $transaction = Transaction::where('invoice', $this->baseInvoice($externalId))->with('warehouse.outlet')->first();
-            $paymentSetting = PaymentSetting::forOutlet($transaction?->warehouse?->outlet);
+            $data = $request->input('data');
+            $externalId = $request->input('external_id') ?? (is_array($data) ? ($data['reference_id'] ?? null) : null);
+            $transaction = filled($externalId)
+                ? Transaction::where('invoice', $this->baseInvoice((string) $externalId))->with('warehouse.outlet')->first()
+                : null;
+
+            $callbackToken = $request->header('X-CALLBACK-TOKEN');
+
+            if (! $transaction) {
+                $enabledSettings = PaymentSetting::query()->where('xendit_enabled', true)->get();
+
+                if ($enabledSettings->isEmpty()) {
+                    return response()->json(['status' => 'error', 'message' => 'Xendit not configured'], 400);
+                }
+
+                $tokenValid = is_string($callbackToken) && $enabledSettings->contains(function (PaymentSetting $setting) use ($callbackToken) {
+                    $expected = $setting->resolvedSecret('xendit_callback_token');
+
+                    return filled($expected) && hash_equals($expected, $callbackToken);
+                });
+
+                if (! $tokenValid) {
+                    Log::warning('Xendit Webhook: Invalid callback token', [
+                        'provider' => 'xendit',
+                        'external_id' => $externalId,
+                        'verification_result' => 'invalid',
+                        'error_category' => 'invalid_callback_token',
+                    ]);
+
+                    return response()->json(['status' => 'error', 'message' => 'Invalid callback token'], 403);
+                }
+
+                return response()->json(['status' => 'success', 'message' => 'Webhook verified']);
+            }
+
+            $paymentSetting = PaymentSetting::forOutlet($transaction->warehouse?->outlet);
 
             if (! $paymentSetting || ! $paymentSetting->xendit_enabled) {
                 return response()->json(['status' => 'error', 'message' => 'Xendit not configured'], 400);
             }
 
-            $callbackToken = $request->header('X-CALLBACK-TOKEN');
             $expectedToken = $paymentSetting->resolvedSecret('xendit_callback_token');
 
             if (blank($expectedToken)) {
                 Log::warning('Xendit Webhook: Callback token is not configured.', [
                     'provider' => 'xendit',
-                    'external_id' => $request->input('external_id'),
+                    'external_id' => $externalId,
                     'verification_result' => 'misconfigured',
                     'error_category' => 'missing_callback_token',
                 ]);
@@ -157,7 +189,7 @@ class PaymentWebhookController extends Controller
             if (! is_string($callbackToken) || ! hash_equals($expectedToken, $callbackToken)) {
                 Log::warning('Xendit Webhook: Invalid callback token', [
                     'provider' => 'xendit',
-                    'external_id' => $request->input('external_id'),
+                    'external_id' => $externalId,
                     'verification_result' => 'invalid',
                     'error_category' => 'invalid_callback_token',
                 ]);
@@ -165,8 +197,8 @@ class PaymentWebhookController extends Controller
                 return response()->json(['status' => 'error', 'message' => 'Invalid callback token'], 403);
             }
 
-            $status = $request->input('status');
-            $paymentId = $request->input('id');
+            $status = $request->input('status') ?? (is_array($data) ? ($data['status'] ?? null) : null);
+            $paymentId = $request->input('id') ?? (is_array($data) ? ($data['id'] ?? null) : null);
 
             if (blank($externalId) || blank($status) || blank($paymentId)) {
                 return response()->json(['status' => 'error', 'message' => 'Invalid payload'], 422);
@@ -270,7 +302,7 @@ class PaymentWebhookController extends Controller
     private function mapXenditStatus(string $status): string
     {
         return match (strtoupper($status)) {
-            'PAID', 'SETTLED' => 'paid',
+            'PAID', 'SETTLED', 'SUCCEEDED', 'COMPLETED' => 'paid',
             'PENDING' => 'pending',
             'EXPIRED', 'FAILED' => 'failed',
             default => 'pending',

@@ -167,12 +167,21 @@ class TransactionIndexQuery
         $bankAccounts = BankAccount::active()->forOutlet($outlet)->ordered()->get();
 
         $dineEnabled = Setting::getBool('dine_in_enabled', true);
+        $activeOutlet = $outlet ?? $this->outletAccessService->activeOutlet(request(), $user);
         $dineTables = $dineEnabled
-            ? DiningTable::with('area')->active()->orderBy('name')->get()
+            ? DiningTable::with('area')
+                ->active()
+                ->when(
+                    $activeOutlet,
+                    fn (Builder $query) => $query->whereHas('area', fn (Builder $area) => $area->where('outlet_id', $activeOutlet->id))
+                )
+                ->orderBy('name')
+                ->get()
             : collect();
         $dineSessions = $dineEnabled
             ? DineSession::with(['bills:id,dine_session_id,sequence,status,grand_total'])
                 ->where('status', DineSession::STATUS_OPEN)
+                ->when($activeOutlet, fn (Builder $query) => $query->whereIn('dine_table_id', $dineTables->pluck('id')))
                 ->get()
             : collect();
 

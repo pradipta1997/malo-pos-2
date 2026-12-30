@@ -1,0 +1,514 @@
+================================================================================
+                    PANDUAN LENGKAP PENGGUNAAN DIKASIR (POS)
+                 Alur Operasional 0% -> 100% (POS & Dashboard)
+================================================================================
+
+Local Running Project on Project CLI: php artisan serve --host=localhost
+Xendit Payment Gateway: On Notes
+
+URL Aplikasi   : http://localhost:8000
+URL Login      : http://localhost:8000/login
+URL phpMyAdmin : http://localhost:8080  (jika menggunakan Docker database)
+URL Docs API   : http://localhost:8000/docs/api
+
+Rekomendasi Hosting (Staging / Produksi & Webhook Xendit):
+  Project ini menggunakan Laravel (PHP 8.3+), MySQL, Queue Worker, File Storage
+  (storage:link), & WhatsApp Gateway (whatsapp-service/). Tidak disarankan
+  memakai Vercel (serverless). Gunakan platform berdomain publik HTTPS agar
+  seluruh fitur + webhook Xendit (/api/webhooks/xendit) berjalan lancar:
+
+  1) Opsi GRATIS (Demo / Portofolio, Tanpa Kartu Kredit):
+     Render (Docker Web Service) + TiDB Cloud Serverless (MySQL Gratis)
+     * Catatan: free tier Render akan sleep setelah 15 menit tidak diakses dan
+       tidak menyimpan upload file permanen, namun cocok untuk demo & webhook.
+     * Cara Deploy:
+       a. Push repo ke GitHub (sudah tersedia Dockerfile, .dockerignore, &
+          docker/entrypoint.sh).
+       b. Buat database gratis di tidbcloud.com (Serverless Free) -> catat
+          Host, Port (4000), Database, User, & Password.
+       c. Di render.com: New + -> Web Service -> pilih repo -> Language: Docker
+          -> Instance Type: Free.
+       d. Isi Environment Variables di Render:
+          - APP_NAME=Dikasir
+          - APP_ENV=staging (tombol Simulasi Bayar Sandbox tetap muncul; ubah ke
+            production jika sudah live)
+          - APP_DEBUG=false, APP_KEY=<dari .env>, SESSION_SECURE_COOKIE=true
+          - APP_URL=https://<nama-service>.onrender.com
+          - INERTIA_SSR_ENABLED=false
+          - DB_CONNECTION=mysql, DB_HOST, DB_PORT=4000, DB_DATABASE, DB_USERNAME,
+            DB_PASSWORD, MYSQL_ATTR_SSL_CA=/etc/ssl/certs/ca-certificates.crt
+          - RUN_MIGRATIONS=true, RUN_DEMO_SEED=true (untuk deploy pertama)
+       e. Setelah deploy pertama berhasil, ubah RUN_MIGRATIONS=false dan
+          RUN_DEMO_SEED=false agar restart berikutnya tidak mengulang seeding.
+       f. Daftarkan https://<nama-service>.onrender.com/api/webhooks/xendit di
+          Dashboard Xendit > Webhooks.
+
+  2) Opsi BERBAYAR (Produksi Penuh & Stabil 24 Jam):
+     - VPS Linux (Docker) / cPanel PHP 8.3+ & MySQL (+ Domain & SSL)
+       Berbayar bulanan (server/VPS) + biaya domain tahunan (SSL gratis via
+       Let's Encrypt / Cloudflare). Cocok untuk operasional toko nyata karena
+       tidak sleep, storage permanen, serta bisa menjalankan Queue Worker,
+       Scheduler, dan whatsapp-service/ dalam satu server.
+     - PaaS Berbayar / Trial : Railway, Fly.io, atau Laravel Cloud.
+
+Akun Demo (jika menjalankan `php artisan seed:demo --force`, password: `password`):
+  - Super Admin : arya@gmail.com      (akses semua menu & semua outlet)
+  - Manager     : manager@gmail.com   (operasional outlet TJH & CBN)
+  - Kasir TJH   : cashier@gmail.com   (kasir outlet Tajurhalang)
+  - Barista CBN : barista@gmail.com   (kasir outlet Cibinong)
+  - Barista BGT : barista2@gmail.com  (kasir outlet Bogor Tengah)
+
+Setup Awal Tanpa Data Demo (/setup):
+  Jika tidak menjalankan `seed:demo`, saat membuka http://localhost:8000 pertama
+  kali sistem otomatis mengarahkan ke Wizard 5 Langkah (/setup):
+    1) Buat Akun Admin  ->  2) Profil Toko  ->  3) Mode Cabang (Single / Multi)
+    -> 4) Tipe Bisnis   ->  5) Kategori Awal.
+
+
+
+################################################################################
+#                                  DEVIDER                                     #
+################################################################################
+
+
+================================================================================
+GAMBARAN BESAR ALUR BISNIS (0% -> 100%)
+================================================================================
+Ikuti urutan berikut agar sistem berjalan mulus dari nol hingga laporan:
+
+  [0% - 20%] PENGATURAN AWAL (Dashboard > Pengaturan & Manajemen User)
+    1. Lengkapi Profil Toko, Cabang & Gudang, Printer, Kurir, serta Satuan.
+    2. Aktifkan Payment Gateway & Rekening Bank (jika menerima non-tunai).
+    3. Atur Pengguna, Akses Group (Role), dan outlet yang boleh diakses tiap staf.
+
+  [20% - 40%] MASTER DATA & STOK AWAL (Dashboard > Master Data & Pengadaan)
+    4. Buat Kategori, Modifier (untuk F&B), lalu tambahkan Produk (atau import Excel).
+    5. Isi stok lewat Purchase Order -> Penerimaan Barang (atau via Stock Opname),
+       dan distribusikan ke cabang lewat Transfer Stok bila multi-gudang.
+    6. Untuk F&B: atur Area Dine-In, Meja Dine-In (+ QR Menu), & Station Dapur.
+
+  [40% - 80%] OPERASIONAL HARIAN (Sisi POS Kasir, Dine-In & Dapur)
+    7. Kasir login -> pilih Outlet -> Buka Shift Kasir (isi modal awal laci kas).
+    8. Layani transaksi reguler di POS ATAU terima pesanan QR Meja / Kirim ke Bill.
+    9. Dapur memproses tiket pesanan lewat layar Dapur (KDS) hingga siap saji.
+   10. Selesaikan pembayaran (Tunai / Transfer / QRIS / Split / Pay Later) & cetak.
+
+  [80% - 100%] TUTUP HARI, KEUANGAN, CRM & LAPORAN (Dashboard)
+   11. Kasir mencatat kas masuk/keluar bila ada, lalu Tutup Shift (hitung kas fisik).
+   12. Kelola Piutang/Hutang, Approval Diskon/Piutang, Retur, & Campaign CRM WA.
+   13. Evaluasi Laporan Penjualan, Laporan Keuntungan, Advanced Insights, & Audit Log.
+
+
+
+################################################################################
+#                                  DEVIDER                                     #
+################################################################################
+
+
+================================================================================
+BAGIAN 1: SISI POS KASIR (/dashboard/transactions)
+================================================================================
+
+A. FUNGSI TIAP MENU, TOMBOL & FITUR DI LAYAR POS KASIR
+--------------------------------------------------------------------------------
+
+1. HEADER ATAS POS
+   - Logo / Tombol "Dashboard"   : Kembali ke halaman ringkasan Dashboard admin.
+   - Info Outlet & Jam           : Menampilkan kode outlet aktif & jam real-time.
+                                   (Outlet otomatis terkunci selama shift aktif.)
+   - Tombol "Riwayat"            : Membuka Riwayat Transaksi (/dashboard/transactions/history)
+                                   untuk cetak ulang struk, konfirmasi transfer, atau retur.
+   - Ikon Lonceng (Notifikasi)   : Peringatan stok menipis/habis, batch kedaluwarsa,
+                                   serta piutang/hutang jatuh tempo.
+   - Versi App (mis. v3.3.0)     : Penanda versi aplikasi yang sedang berjalan.
+   - Tombol "?" (Tour Guide)     : Panduan interaktif pengenalan area layar POS.
+   - Tombol Fullscreen           : Mengubah layar POS menjadi mode layar penuh.
+   - Tombol Tema (Bulan/Matahari): Mengganti tampilan Dark Mode / Light Mode.
+   - Badge "Shift aktif"         : Menampilkan ekspektasi uang tunai di laci saat ini;
+                                   klik untuk input kas masuk/keluar atau tutup shift.
+   - Nama User & Tombol Logout   : Menampilkan nama kasir aktif & keluar dari sesi.
+
+2. PANEL KIRI: KATALOG MENU / PRODUK
+   - Kolom Cari / Scan Barcode   : Cari produk via nama, SKU, atau barcode (mendukung
+                                   barcode scanner fisik maupun scan kamera PWA).
+   - Filter Kategori             : Menyaring produk per kategori atau "Semua".
+   - Kartu Produk                : Menampilkan foto, nama, harga jual, badge promo/stok;
+                                   klik untuk menambah ke keranjang.
+   - Popup Modifier & Satuan     : Muncul otomatis pada produk yang memiliki opsi
+                                   tambahan (Ukuran, Suhu, Gula, Susu, Topping) atau
+                                   pilihan multi-satuan (pcs, box, karton, liter).
+   - Tab Mobile (khusus layar HP): Tombol berpindah tampilan antara tab "Produk" dan
+                                   tab "Keranjang" beserta badge jumlah item.
+
+3. PANEL KANAN: MODE MEJA, PELANGGAN, KERANJANG & PEMBAYARAN
+   - Panel Antrean Offline       : Muncul otomatis jika ada transaksi offline yang
+                                   belum tersinkron (pending / syncing / failed /
+                                   conflict), lengkap dengan tombol Sync Manual,
+                                   Retry, Override Qty (jika stok berubah), & Discard.
+   - Mode Meja (Dine-In)         : Memilih "Transaksi Reguler" atau memilih meja
+                                   milik outlet aktif (Tersedia / Terisi).
+   - Dropdown "Kirim ke Bill"    : Muncul saat meja dipilih; menampilkan daftar bill
+                                   berstatus `open` pada meja tersebut.
+   - Pelanggan                   : Memilih atau mencari pelanggan transaksi.
+     * Ikon Jam (Riwayat)        : Melihat riwayat pembelian pelanggan terpilih.
+     * Tombol "Upgrade ..."      : Menaikkan status pelanggan menjadi Member loyalty.
+     * Tombol "Tambah pe..."     : Mendaftarkan pelanggan baru langsung dari POS.
+   - Daftar Item Keranjang       : Mengubah qty (+/-), edit modifier, atau hapus item.
+   - Tombol Hold & Held Cart     : Menahan transaksi sementara (Hold) untuk melayani
+                                   antrean berikutnya, lalu memanggilnya lagi (Resume).
+   - Tipe Pesanan                :
+     * Di Tempat / Bawa Pulang   : Pesanan langsung di outlet.
+     * Diantar (Delivery)        : Memunculkan kolom Nama Kurir & Ongkos Kirim
+                                   (otomatis mengambil tarif awal dari Settings > Kurir).
+   - Pay Later (Nota Barang)     : Mengubah transaksi menjadi piutang; wajib memilih
+                                   pelanggan dan mengisi Tanggal Jatuh Tempo.
+   - Diskon Manual & Catatan     : Input potongan harga manual (Rp) dan catatan struk.
+                                   (Diskon di atas batas kasir otomatis masuk antrean
+                                   Approval Diskon supervisor.)
+   - Promo, Voucher & Poin       : Promo otomatis terhitung; jika pelanggan Member,
+                                   kasir dapat memilih Voucher Customer atau tukar Poin.
+   - Metode Pembayaran           :
+     * Tunai                     : Input nominal uang diterima, tombol pecahan uang
+                                   cepat (Quick Cash), Numpad layar, & hitung kembalian.
+     * Transfer Bank             : Memilih rekening bank tujuan (muncul jika diaktifkan
+                                   di Pengaturan > Payment Gateway & Rekening Bank).
+     * Midtrans / Xendit (QRIS)  : Pembayaran online / QRIS / VA (muncul jika API key
+                                   diaktifkan di Pengaturan > Payment Gateway).
+     * Split Pembayaran          : Membagi pembayaran ke 2 metode sekaligus (misal
+                                   sebagian Tunai + sebagian Transfer Bank).
+   - Ringkasan Total & Tombol Aksi:
+     * Rincian Subtotal, Diskon, Ongkir, PPN, Total Tagihan, dan Kembalian.
+     * "Selesaikan Transaksi"    : Memproses pembayaran transaksi reguler.
+     * "Kirim ke Meja"           : Mengirim isi keranjang ke bill meja terpilih & KDS.
+
+4. SHORTCUT KEYBOARD POS KASIR
+   - `/` atau `F5` : Fokus langsung ke kolom pencarian produk / barcode.
+   - `F1`          : Membuka Numpad di layar untuk mengisi nominal uang tunai.
+   - `F2`          : Langsung memproses "Selesaikan Transaksi".
+   - `F3`          : Berpindah tampilan Produk <-> Keranjang (mode mobile/tablet).
+   - `F4`          : Menampilkan daftar bantuan Shortcut Keyboard.
+   - `Esc`         : Menutup popup Numpad/Shortcut & mengosongkan kata kunci cari.
+
+5. HALAMAN STRUK / SETELAH TRANSAKSI SELESAI (/dashboard/transactions/{invoice}/print)
+   - Cetak Struk Thermal (WebUSB langsung dari Chrome/Edge, Network Printer via IP,
+     atau Print Browser 58mm/80mm).
+   - Unduh PDF Invoice A4 atau PDF Label Pengiriman (Shipping Label).
+   - Bagikan link invoice publik bertoken (/share/transactions/{invoice}?token=...)
+     atau kirim struk via WhatsApp.
+   - Pantau status pembayaran otomatis (QRIS/Midtrans/Xendit) atau klik Konfirmasi
+     Pembayaran untuk Transfer Bank manual.
+
+
+B. FLOW & TATA CARA PENGGUNAAN POS KASIR (STEP-BY-STEP)
+--------------------------------------------------------------------------------
+Alur singkat:
+  [Login] -> [Pilih Outlet] -> [Buka Shift] -> [Pilih / Scan Produk + Modifier]
+     |
+     +--> (Reguler)   : [Pilih Pelanggan] -> [Tipe/Diskon/Voucher] -> [Bayar] -> [Cetak]
+     +--> (Dine-In)   : [Mode Meja: Terisi] -> [Pilih Bill] -> [Kirim ke Meja]
+     |
+     v
+  [Riwayat / Retur bila perlu] -> [Kas Masuk/Keluar] -> [Tutup Shift]
+
+1. Buka Shift:
+   Masuk ke /dashboard/transactions -> jika muncul gerbang shift, pilih gudang/cabang
+   dan masukkan modal kas awal di laci -> klik Buka Shift.
+2. Transaksi Reguler (Bayar Langsung):
+   Cari/scan produk -> pilih modifier/satuan bila muncul -> pilih Pelanggan -> atur
+   tipe pesanan (Di Tempat / Bawa Pulang / Diantar), diskon, voucher, atau poin ->
+   pilih Metode Pembayaran (Tunai / Transfer / Gateway / Split / Pay Later) ->
+   masukkan nominal bayar -> klik "Selesaikan Transaksi" -> cetak/bagikan struk.
+3. Transaksi Dine-In (Gabung ke Bill Meja):
+   Pastikan meja pada outlet aktif sudah berstatus "Terisi" (dibuka dari Pesanan
+   Dine-In atau pesanan QR pelanggan) -> di Mode Meja pilih meja tersebut ->
+   pastikan Bill terbuka terpilih di "Kirim ke Bill" -> masukkan menu ke keranjang
+   -> klik "Kirim ke Meja" (tiket otomatis masuk ke KDS Dapur). Pelunasan akhir
+   bill dilakukan di menu Dine-In > Pesanan Dine-In.
+4. Mode Offline (PWA):
+   Saat internet terputus, banner offline muncul dan transaksi tetap dapat diproses
+   ke penyimpanan lokal browser (IndexedDB). Saat kembali online, transaksi otomatis
+   dikirim ke server (atau kelola konflik stok lewat Panel Antrean Offline).
+5. Kas Masuk/Keluar, Retur & Tutup Shift:
+   - Untuk retur barang pelanggan: klik "Riwayat" -> pilih transaksi -> Buat Retur.
+   - Untuk kas masuk/keluar laci & akhir jam kerja: klik badge "Shift aktif" ->
+     catat Cash Movement bila ada -> klik Tutup Shift & isi jumlah uang fisik.
+
+
+
+################################################################################
+#                                  DEVIDER                                     #
+################################################################################
+
+
+================================================================================
+BAGIAN 2: SISI DASHBOARD (/dashboard)
+================================================================================
+
+A. FUNGSI KONTROL DI HEADER / TOPBAR ATAS DASHBOARD
+--------------------------------------------------------------------------------
+- Tombol Garis Tiga (Toggle)  : Menyembunyikan atau membuka panel menu Sidebar kiri.
+- Outlet Switcher             : Memilih cabang/outlet aktif untuk memfilter data
+                                produk, stok, meja, laporan, dan pengaturan outlet.
+                                (Terkunci otomatis jika user sedang membuka shift.)
+- Tombol "?" (Tour Guide)     : Panduan interaktif pengenalan fitur di Dashboard.
+- Language Switcher (ID / EN) : Mengubah bahasa aplikasi (Indonesia / Inggris).
+- Ikon Palet (Appearance)     : Membuka halaman Tampilan (/dashboard/appearance)
+                                untuk memilih tema besar (Classic vs Modern), mode
+                                warna (Light/Dark/System), warna aksen, font, & spasi.
+- Tombol Bulan / Matahari     : Shortcut cepat mengganti Dark Mode / Light Mode.
+- Ikon Lonceng (Notifikasi)   : Peringatan stok rendah (bisa ditandai sudah dibaca),
+                                batch kedaluwarsa, serta piutang/hutang jatuh tempo.
+- Menu Akun / Profil          : Membuka Profil (/dashboard/profile) untuk ubah nama,
+                                email, ganti password, atau Logout.
+
+
+B. FUNGSI TIAP MENU SIDEBAR DASHBOARD (13 GRUP MENU + SUB-HALAMAN)
+--------------------------------------------------------------------------------
+
+1. OVERVIEW
+   - Dashboard (/dashboard)
+     Ringkasan performa bisnis harian/bulanan: kartu omzet & profit, pencapaian
+     target penjualan, grafik tren, produk terlaris, checklist setup, & peringatan.
+
+2. MASTER DATA
+   - Kategori (/dashboard/categories)
+     Mengelola kategori produk/menu (juga menjadi dasar routing tiket ke dapur).
+   - Produk (/dashboard/products)
+     Mengelola katalog barang/menu (harga beli, harga jual, PPN, barcode/cetak label
+     barcode, SKU, foto, multi-satuan, resep produk komposit, batch, serta import &
+     export Excel).
+     * Sub-fitur Modifier (/dashboard/modifiers): Mengelola grup opsi tambahan F&B
+       (Ukuran, Suhu, Gula, Susu, Topping) beserta harga tambahan/override per menu.
+   - Pelanggan (/dashboard/customers)
+     Database pelanggan lengkap dengan wilayah Indonesia, segmen, & import/export.
+   - Supplier (/dashboard/suppliers)
+     Database pemasok/vendor untuk keperluan Purchase Order dan Hutang Supplier.
+
+3. PENJUALAN
+   - Transaksi (/dashboard/transactions)
+     Membuka layar Kasir (POS) utama.
+   - Riwayat Transaksi (/dashboard/transactions/history)
+     Daftar seluruh transaksi, filter tanggal/gudang/invoice, export Excel & Jurnal,
+     cetak ulang struk/invoice PDF, konfirmasi transfer bank, & buat Retur Penjualan.
+   - Retur Penjualan (/dashboard/sales-returns)
+     Mengelola pengembalian barang pelanggan, pengembalian stok, & refund/kredit.
+   - Piutang (/dashboard/receivables)
+     Mengelola tagihan Pay Later pelanggan, cetak laporan piutang (Customer
+     Statement), catat cicilan, & bagikan link Customer Portal untuk bayar mandiri.
+   - Aging & Pengingat (/dashboard/aging)
+     Analisis umur piutang & hutang jatuh tempo (0-30, 31-60, 61-90, >90 hari)
+     beserta pencatatan tindak lanjut penagihan (collection notes).
+
+4. APPROVAL
+   - Approval Diskon (/dashboard/discount-approvals)
+     Daftar transaksi POS atau bill dine-in yang menunggu persetujuan supervisor
+     karena diskon manual melewati ambang batas kasir.
+   - Approval Pembayaran Piutang (/dashboard/receivable-approvals)
+     Verifikasi dan persetujuan pembayaran cicilan/pelunasan piutang pelanggan.
+
+5. INVENTORI
+   - Stock Opname (/dashboard/stock-opnames)
+     Penghitungan stok fisik gudang vs stok sistem untuk menyesuaikan selisih stok.
+   - Mutasi Stok (/dashboard/stock-mutations)
+     Catatan lengkap seluruh pergerakan keluar-masuk stok per gudang & sumbernya.
+   - Transfer Stok (/dashboard/stock-transfers)
+     Pemindahan stok antar gudang/cabang dengan status: Draft -> Send -> Receive.
+
+6. PENGADAAN (PURCHASING)
+   - Purchase Order (/dashboard/purchase-orders)
+     Pembuatan pesanan pembelian ke supplier (termasuk saran reorder stok rendah).
+   - Penerimaan Barang (/dashboard/goods-receivings)
+     Penerimaan fisik barang dari PO ke gudang + pencatatan batch & expired (FEFO).
+   - Retur Supplier (/dashboard/supplier-returns)
+     Pengembalian barang rusak/salah kirim ke supplier (otomatis mengurangi stok).
+   - Hutang Supplier (/dashboard/payables)
+     Pemantauan tagihan pembelian ke supplier, Supplier Statement, & cicilan bayar.
+
+7. CRM & HARGA
+   - Member (/dashboard/members)
+     Pengelolaan anggota loyalty, level tier (Regular/Silver/Gold/Platinum), & poin.
+   - Promo Harga (/dashboard/pricing-rules)
+     Mesin promo otomatis: diskon item/kategori, grosir (qty break), bundle, Buy X Get Y.
+   - Voucher Customer (/dashboard/customer-vouchers)
+     Pembuatan voucher potongan harga dengan kuota dan masa berlaku.
+   - Segment Customer (/dashboard/customer-segments)
+     Pengelompokan pelanggan secara manual maupun otomatis berdasarkan perilaku beli.
+   - Campaign CRM (/dashboard/crm-campaigns)
+     Pengiriman pesan broadcast promo ke segmen pelanggan (terintegrasi WhatsApp).
+   - Reminder CRM (/dashboard/crm-reminders)
+     Pengingat otomatis terjadwal kepada pelanggan (follow-up, jatuh tempo, dll.).
+
+8. DINE-IN (F&B)
+   - Area Dine-In (/dashboard/dine-areas)
+     Pengaturan ruangan/area meja per outlet (contoh: Indoor, Teras, VIP, Bar).
+   - Meja Dine-In (/dashboard/dine-tables)
+     Pengaturan posisi denah meja, kapasitas kursi, status meja, dan pengunduhan
+     QR Code Menu per meja (/dine/{token}).
+   - Pesanan Dine-In (/dashboard/dine-orders)
+     Pusat kendali meja: Buka Meja manual, Terima/Tolak pesanan dari QR pelanggan,
+     pindah meja (Move), gabung meja (Merge), pisah tagihan (Split Bill), batalkan
+     item dengan alasan (Void Item), dan pelunasan tagihan meja (Settle Bill).
+
+9. DAPUR (KITCHEN DISPLAY SYSTEM / KDS)
+   - Dapur (/dashboard/kitchen & /dashboard/kitchen/board)
+     Layar antrean tiket pesanan dapur real-time per stasiun untuk koki/barista
+     (melihat detail menu + modifier dan menandai pesanan sudah siap).
+   - Station Dapur (/dashboard/kitchen/stations)
+     Pengaturan stasiun kerja dapur per outlet (Bar, Hot Kitchen, Pastry) dan
+     pemetaan kategori/produk ke stasiun terkait.
+
+10. LAPORAN
+    - Laporan Penjualan (/dashboard/reports/sales)
+      Laporan omzet penjualan detail dengan filter periode, outlet, gudang, & kasir.
+    - Laporan Keuntungan (/dashboard/reports/profits)
+      Laporan laba kotor & margin keuntungan dari selisih harga jual terhadap HPP.
+    - Advanced Insights (/dashboard/reports/insights)
+      Analitik mendalam: tren jam ramai, produktivitas kasir, & retensi pelanggan.
+
+11. OPERASIONAL
+    - Shift Kasir (/dashboard/cashier-shifts)
+      Monitoring seluruh shift terbuka & tertutup, kas masuk/keluar, paksa tutup
+      shift (force close oleh admin), serta cetak laporan rekap shift.
+    - Audit Log (/dashboard/audit-logs)
+      Catatan jejak audit siapa mengubah apa dan kapan (lengkap data sebelum/sesudah).
+
+12. MANAJEMEN USER
+    - Hak Akses (/dashboard/permissions)
+      Daftar seluruh izin akses fitur di dalam sistem.
+    - Akses Group (/dashboard/roles)
+      Pengaturan grup jabatan (Role) beserta daftar permission yang dimiliki.
+    - Pengguna (/dashboard/users & /dashboard/users/create)
+      Pembuatan/pengeditan akun staf, penetapan Role, & pembatasan akses per outlet.
+
+13. PENGATURAN
+    - Payment Gateway (/dashboard/settings/payments)
+      Aktivasi & konfigurasi Transfer Bank, Midtrans, dan Xendit per outlet.
+    - Profil Toko (/dashboard/settings/store)
+      Identitas toko, logo, alamat, kontak, PPN (inclusive/exclusive), & kaki struk.
+    - Rekening Bank (/dashboard/settings/bank-accounts)
+      Daftar rekening bank penerima pembayaran Transfer Bank.
+    - Loyalty (/dashboard/settings/loyalty)
+      Konfigurasi rasio perolehan/penukaran poin dan ambang batas tier member.
+    - Kurir (/dashboard/settings/courier)
+      Nama kurir default dan tarif ongkos kirim standar untuk pesanan Diantar.
+    - Target Penjualan (/dashboard/settings/target)
+      Target pendapatan outlet untuk indikator capaian di Dashboard.
+    - Price List (/dashboard/settings/price-lists)
+      Daftar harga khusus per kelompok pelanggan/kanal (grosir, VIP, online, dll.).
+    - Cabang & Gudang (/dashboard/settings/outlets & /dashboard/settings/warehouses)
+      Pengelolaan outlet penjualan serta gudang penyimpanan pusat & cabang.
+    - Satuan (/dashboard/settings/units)
+      Master satuan barang dan aturan konversi antar-satuan.
+    - Printer (/dashboard/settings/printer)
+      Pengaturan mode cetak struk (Browser, WebUSB ESC/POS, atau Network Printer IP)
+      serta lebar kertas thermal (58mm / 80mm).
+    - WhatsApp (/dashboard/settings/whatsapp)
+      Koneksi nomor WhatsApp toko via scan QR (membutuhkan service whatsapp-service/).
+    - Webhook (/dashboard/settings/webhooks)
+      Pengiriman notifikasi event transaksi otomatis ke URL server pihak ketiga.
+
+    Catatan Keamanan (Step-Up Auth):
+    Saat mengubah menu sensitif (Pengguna, Role, Payment Gateway, Rekening Bank,
+    Price List, Outlet, atau Konfirmasi Transfer), sistem akan meminta konfirmasi
+    password akun Anda terlebih dahulu.
+
+
+C. HALAMAN SISI PELANGGAN (PUBLIK / TANPA LOGIN)
+--------------------------------------------------------------------------------
+1. QR Menu Meja (/dine/{token}):
+   Dibuka pelanggan lewat scan QR di meja untuk memilih menu + modifier dan
+   mengirim pesanan (bayar di kasir), lalu memantau statusnya secara live di
+   /dine-order/{accessToken}.
+2. Invoice Publik (/share/transactions/{invoice}?token=...):
+   Tautan struk/invoice digital yang dibagikan kasir ke pelanggan.
+3. Customer Portal Piutang (/portal/transactions/{invoice}?token=...):
+   Halaman khusus pelanggan untuk melihat rincian tagihan piutang dan melakukan
+   pembayaran.
+
+
+D. FLOW & TATA CARA PENGGUNAAN SISI DASHBOARD (0% -> 100%)
+--------------------------------------------------------------------------------
+Alur singkat:
+  [Pengaturan Awal] -> [User & Hak Akses] -> [Master Data, Modifier & Harga]
+         -> [Stok / Pengadaan] -> [Setup Dine-In & Dapur (F&B)]
+         -> [Operasional & Approval] -> [Keuangan, CRM & Laporan]
+
+1. Pengaturan Awal (0% - 20%):
+   - Pilih outlet di Outlet Switcher atas (jika multi-cabang).
+   - Lengkapi Pengaturan > Profil Toko, Cabang & Gudang, Satuan, Printer, Kurir,
+     dan Target Penjualan.
+   - Aktifkan metode pembayaran non-tunai di Pengaturan > Payment Gateway dan
+     tambahkan rekening aktif di Pengaturan > Rekening Bank.
+   - Sesuaikan tampilan (tema Classic/Modern & bahasa) lewat ikon Palet di atas.
+
+2. Manajemen User & Akses (20% - 30%):
+   - Periksa atau sesuaikan Role di Manajemen User > Akses Group.
+   - Buat akun staf (kasir, barista, gudang, manager) di Manajemen User > Pengguna,
+     tetapkan Role-nya, dan centang outlet mana saja yang boleh diakses.
+
+3. Master Data, Harga & Stok Awal (30% - 50%):
+   - Buat Kategori di Master Data > Kategori, tambahkan Supplier & Pelanggan awal.
+   - (Untuk F&B) Buat grup opsi di Modifier (/dashboard/modifiers).
+   - Tambahkan barang/menu di Master Data > Produk (atau import dari file Excel),
+     dan cetak label barcode bila diperlukan.
+   - Atur Promo Harga otomatis, Price List segmen, serta aturan Loyalty.
+   - Masukkan stok awal melalui Pengadaan (Purchase Order -> Penerimaan Barang)
+     atau melalui Inventori > Stock Opname, lalu distribusikan ke cabang dengan
+     Transfer Stok (Draft -> Send -> Receive).
+
+4. Setup F&B: Dine-In & Dapur (50% - 60%, khusus bisnis F&B):
+   - Buat ruangan di Dine-In > Area Dine-In, lalu tambahkan meja di Meja Dine-In
+     dan cetak QR Code tiap meja.
+   - Buat stasiun kerja di Dapur > Station Dapur (misal Bar, Hot Kitchen, Pastry)
+     dan hubungkan kategori menu ke stasiun yang sesuai.
+
+5. Operasional Harian & Approval (60% - 80%):
+   - Kelola meja aktif dan pesanan QR masuk di Dine-In > Pesanan Dine-In (Buka
+     Meja, Terima/Tolak, Move/Merge meja, Split/Void, hingga Settle pembayaran).
+   - Staf dapur membuka layar Dapur (/dashboard/kitchen) untuk memproses tiket.
+   - Manager menyetujui diskon besar di Approval > Approval Diskon dan memvalidasi
+     pembayaran piutang di Approval > Approval Pembayaran Piutang.
+   - Pantau kas laci dan shift seluruh kasir di Operasional > Shift Kasir.
+
+6. Keuangan, CRM & Evaluasi Laporan (80% - 100%):
+   - Pantau dan tagih piutang pelanggan di Penjualan > Piutang serta Aging &
+     Pengingat; bayar tagihan pemasok di Pengadaan > Hutang Supplier.
+   - Hubungkan WhatsApp di Pengaturan > WhatsApp, lalu jalankan Voucher, Segment
+     Customer, Campaign CRM, dan Reminder CRM.
+   - Evaluasi perkembangan bisnis secara berkala di Laporan Penjualan, Laporan
+     Keuntungan, Advanced Insights, dan periksa keamanan di Operasional > Audit Log.
+
+
+
+################################################################################
+#              CATATAN DEV: SIMULASI PEMBAYARAN QRIS XENDIT (SANDBOX)          #
+################################################################################
+
+====================================================================================================
+BAGIAN 3: Payment Simulation QRIS Xendit "Sandbox" (/dashboard/transactions/TRX-trxnumber/print)
+====================================================================================================
+
+Saat menggunakan Xendit Test Mode di localhost (tanpa domain publik untuk webhook):
+
+1. Langsung dari Browser (tombol UI):
+   Pada halaman QRIS Xendit, klik tombol "Simulasi Bayar (Sandbox)" (hanya muncul
+   saat mode Sandbox/non-produksi). Sistem otomatis memanggil API simulasi Xendit,
+   mencatat status SUCCEEDED di Dashboard Xendit, dan menampilkan Invoice/Struk.
+
+2. Simulasi resmi via CLI + update status lunas di Dikasir sekaligus
+   (tercatat di Dashboard Xendit > Transaksi sebagai SUCCEEDED):
+
+   php artisan xendit:simulate TRX-XXXXXXXXXX
+
+3. Atau simulasi manual endpoint webhook lokal saja via curl:
+
+   curl -X POST http://localhost:8000/api/webhooks/xendit \
+     -H "Content-Type: application/json" \
+     -H "X-CALLBACK-TOKEN: <CALLBACK_TOKEN_XENDIT_ANDA>" \
+     -d '{"event":"qr.payment","data":{"id":"qrpy_test","status":"SUCCEEDED","reference_id":"TRX-XXXXXXXXXX"}}'
+
+Catatan:
+- Ganti TRX-XXXXXXXXXX dengan nomor invoice yang tampil pada layar QRIS.
+- Dalam <= 4 detik setelah perintah dijalankan, layar QRIS di browser otomatis
+  berubah menjadi halaman Invoice / Struk.
+================================================================================

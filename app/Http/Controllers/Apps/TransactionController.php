@@ -642,9 +642,11 @@ class TransactionController extends Controller
             }
         } elseif ($paymentGateway) {
             try {
-                $paymentResponse = $paymentGateway === 'qris'
-                    ? $paymentGatewayManager->createQrisPayment($result->transaction, $paymentSetting)
-                    : $paymentGatewayManager->createPayment($result->transaction, $paymentGateway, $paymentSetting);
+                $paymentResponse = match ($paymentGateway) {
+                    'qris' => $paymentGatewayManager->createQrisPayment($result->transaction, $paymentSetting),
+                    'xendit' => $paymentGatewayManager->createXenditQrisPayment($result->transaction, $paymentSetting),
+                    default => $paymentGatewayManager->createPayment($result->transaction, $paymentGateway, $paymentSetting),
+                };
 
                 $result->transaction->update([
                     'payment_reference' => $paymentResponse['reference'] ?? null,
@@ -675,9 +677,36 @@ class TransactionController extends Controller
         abort_unless($transaction, 404);
         $this->ensureTransactionAccess($request, $transaction, 'print');
 
+        $paymentSetting = PaymentSetting::forOutlet($transaction->warehouse?->outlet);
+        $canSimulateXenditQris = ! app()->isProduction()
+            && $transaction->payment_method === PaymentSetting::GATEWAY_XENDIT
+            && $transaction->payment_status === PaymentStatus::Pending
+            && filled($transaction->qr_string)
+            && str_starts_with((string) $transaction->payment_reference, 'qr_')
+            && $paymentSetting?->xendit_enabled
+            && ! $paymentSetting->xendit_production;
+
         return Inertia::render('Dashboard/Transactions/Print', [
             'transaction' => $transaction,
+            'canSimulateXenditQris' => $canSimulateXenditQris,
         ]);
+    }
+
+    public function simulateXenditQris(Request $request, $invoice, \App\Services\Payments\XenditGateway $xenditGateway)
+    {
+        $transaction = $this->transactionIndexQuery->findByInvoice($invoice, ['warehouse.outlet']);
+        abort_unless($transaction, 404);
+        $this->ensureTransactionAccess($request, $transaction, 'simulate');
+
+        $paymentSetting = PaymentSetting::forOutlet($transaction->warehouse?->outlet);
+
+        try {
+            $xenditGateway->simulateQrisPayment($transaction, $paymentSetting?->xenditConfig() ?? []);
+        } catch (PaymentGatewayException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return back()->with('success', 'Pembayaran QRIS Xendit (Sandbox) berhasil.');
     }
 
     /**
